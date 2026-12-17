@@ -1576,6 +1576,65 @@ a {
   right: 1rem;
 }
 
+/* ---------------- Paylaş ---------------- */
+.share-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+}
+
+.check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.share-text {
+  width: 100%;
+  min-height: 220px;
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.share-text:focus {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+.share-note {
+  font-size: 0.8rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--warn-dim);
+  color: var(--text);
+}
+
+.link-btn {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: inherit;
+  padding: 0;
+}
+
+.share-actions .btn {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 520px) {
+  .share-actions .btn-primary {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
+
 /* ---------------- Modal / overlay ---------------- */
 .overlay {
   position: fixed;

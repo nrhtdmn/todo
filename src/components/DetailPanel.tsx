@@ -4,6 +4,7 @@ import {
   Check,
   Info,
   Plus,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react'
@@ -37,6 +38,7 @@ import { differenceInCalendarDays } from 'date-fns'
 import { normalizeTime } from '../utils/taskFactory'
 import { AssigneeSelect, Avatar, Segmented } from './common'
 import { MediaSection } from './Media'
+import { ShareDialog } from './ShareDialog'
 
 export function DetailPanel() {
   const {
@@ -64,6 +66,7 @@ export function DetailPanel() {
   const [titleDraft, setTitleDraft] = useState('')
   const [startDraft, setStartDraft] = useState('')
   const [endDraft, setEndDraft] = useState('')
+  const [shareOpen, setShareOpen] = useState(false)
 
   useEffect(() => {
     setTagInput('')
@@ -142,6 +145,17 @@ export function DetailPanel() {
       <div className="detail-header">
         <span className="eyebrow">Görev detayı</span>
         <div style={{ display: 'flex', gap: 4 }}>
+          <button
+            className="icon-btn"
+            onClick={() => {
+              commitTitle()
+              setShareOpen(true)
+            }}
+            aria-label="Paylaş"
+            title="Paylaş (WhatsApp, BiP…)"
+          >
+            <Share2 size={18} />
+          </button>
           <button
             className="icon-btn danger"
             onClick={() => {
@@ -560,6 +574,10 @@ export function DetailPanel() {
           </p>
         )}
       </div>
+
+      {shareOpen && (
+        <ShareDialog taskId={task.id} dayKey={dayKey} onClose={() => setShareOpen(false)} />
+      )}
 
       <div className="detail-footer">
         <button type="button" className="btn btn-primary btn-block" onClick={saveAndClose}>
