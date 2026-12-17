@@ -1,5 +1,9 @@
 import {
+  AlarmClock,
+  BarChart3,
+  CalendarClock,
   CalendarDays,
+  CalendarRange,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -8,18 +12,31 @@ import {
   Menu,
   Moon,
   Plus,
+  Search,
+  Send,
   Settings2,
   Sun,
   Upload,
   Monitor,
+  Users,
 } from 'lucide-react'
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { ViewId } from '../types'
 import { PROJECT_COLORS } from '../types'
 import { useTodo } from '../store/TodoContext'
-import { getViewTitle, taskCoversDateKey, todayKey } from '../utils/dates'
+import {
+  contextDayFor,
+  getViewTitle,
+  isDoneOn,
+  isOverdue,
+  taskCoversDateKey,
+  todayKey,
+} from '../utils/dates'
 import { addDays, format, parseISO, startOfDay } from 'date-fns'
+import { tr } from 'date-fns/locale'
 import { DayCalendar } from './DayCalendar'
+import { Avatar } from './common'
+import { NotificationBell } from './Dialogs'
 
 interface SidebarProps {
   open: boolean
@@ -34,15 +51,30 @@ export function Sidebar({
   onOpenSettings,
   onNewProject,
 }: SidebarProps) {
-  const { projects, tasks, view, setView, tags, settings, updateSettings } =
-    useTodo()
+  const {
+    projects,
+    tasks,
+    people,
+    view,
+    setView,
+    tags,
+    settings,
+    updateSettings,
+    setPeopleOpen,
+    now,
+  } = useTodo()
 
   const counts = useMemo(() => {
     const active = tasks.filter((t) => !t.completed)
     const tomorrow = startOfDay(addDays(new Date(), 1))
+    const tk = todayKey()
     return {
       inbox: active.filter((t) => !t.projectId).length,
-      today: active.filter((t) => taskCoversDateKey(t, todayKey())).length,
+      today: tasks.filter(
+        (t) => taskCoversDateKey(t, tk) && !isDoneOn(t, contextDayFor(t, tk)),
+      ).length,
+      overdue: active.filter((t) => isOverdue(t, now)).length,
+      delegated: active.filter((t) => t.assigneeId).length,
       upcoming: active.filter((t) => {
         if (!t.dueDate) return false
         const end = startOfDay(
@@ -54,7 +86,7 @@ export function Sidebar({
       total: tasks.length,
       done: tasks.filter((t) => t.completed).length,
     }
-  }, [tasks])
+  }, [tasks, now])
 
   const progress =
     counts.total === 0 ? 0 : Math.round((counts.done / counts.total) * 100)
@@ -89,6 +121,13 @@ export function Sidebar({
 
         <nav className="nav-section" aria-label="Görünümler">
           <NavBtn
+            active={view === 'today' || view.startsWith('day:')}
+            onClick={() => go('today')}
+            icon={<CalendarDays size={18} />}
+            label="Bugün"
+            count={counts.today}
+          />
+          <NavBtn
             active={view === 'inbox'}
             onClick={() => go('inbox')}
             icon={<Inbox size={18} />}
@@ -96,18 +135,38 @@ export function Sidebar({
             count={counts.inbox}
           />
           <NavBtn
-            active={view === 'today'}
-            onClick={() => go('today')}
-            icon={<CalendarDays size={18} />}
-            label="Bugün"
-            count={counts.today}
-          />
-          <NavBtn
             active={view === 'upcoming'}
             onClick={() => go('upcoming')}
-            icon={<CalendarDays size={18} />}
+            icon={<CalendarClock size={18} />}
             label="Yaklaşan"
             count={counts.upcoming}
+          />
+          <NavBtn
+            active={view === 'overdue'}
+            onClick={() => go('overdue')}
+            icon={<AlarmClock size={18} />}
+            label="Geciken"
+            count={counts.overdue}
+            tone={counts.overdue ? 'danger' : undefined}
+          />
+          <NavBtn
+            active={view === 'agenda'}
+            onClick={() => go('agenda')}
+            icon={<CalendarRange size={18} />}
+            label="Ajanda"
+          />
+          <NavBtn
+            active={view === 'delegated'}
+            onClick={() => go('delegated')}
+            icon={<Send size={18} />}
+            label="Görev verdiklerim"
+            count={counts.delegated}
+          />
+          <NavBtn
+            active={view === 'stats'}
+            onClick={() => go('stats')}
+            icon={<BarChart3 size={18} />}
+            label="Analiz"
           />
           <NavBtn
             active={view === 'completed'}
@@ -120,9 +179,38 @@ export function Sidebar({
 
         <div className="nav-section">
           <div className="nav-label" style={{ display: 'flex', alignItems: 'center' }}>
+            <span style={{ flex: 1 }}>Kişiler</span>
+            <button
+              className="icon-btn sm"
+              onClick={() => setPeopleOpen(true)}
+              aria-label="Kişileri yönet"
+              title="Kişileri yönet"
+            >
+              {people.length ? <Users size={15} /> : <Plus size={16} />}
+            </button>
+          </div>
+          {people.length === 0 && (
+            <button className="nav-hint" onClick={() => setPeopleOpen(true)}>
+              Görev vereceğin kişileri ekle
+            </button>
+          )}
+          {people.map((p) => (
+            <NavBtn
+              key={p.id}
+              active={view === `person:${p.id}`}
+              onClick={() => go(`person:${p.id}`)}
+              icon={<Avatar person={p} size={20} />}
+              label={p.name}
+              count={tasks.filter((t) => t.assigneeId === p.id && !t.completed).length}
+            />
+          ))}
+        </div>
+
+        <div className="nav-section">
+          <div className="nav-label" style={{ display: 'flex', alignItems: 'center' }}>
             <span style={{ flex: 1 }}>Projeler</span>
             <button
-              className="icon-btn"
+              className="icon-btn sm"
               onClick={onNewProject}
               aria-label="Yeni proje"
               title="Yeni proje"
@@ -199,18 +287,22 @@ function NavBtn({
   icon,
   label,
   count,
+  tone,
 }: {
   active: boolean
   onClick: () => void
   icon: ReactNode
   label: string
-  count: number
+  count?: number
+  tone?: 'danger'
 }) {
   return (
     <button className={`nav-item ${active ? 'active' : ''}`} onClick={onClick}>
       {icon}
-      <span>{label}</span>
-      <span className="count">{count}</span>
+      <span className="nav-text">{label}</span>
+      {count !== undefined && count > 0 && (
+        <span className={`count ${tone ?? ''}`}>{count}</span>
+      )}
     </button>
   )
 }
@@ -354,6 +446,43 @@ export function SettingsModal({
             <span>Proje görünümlerinde tamamlananları göster</span>
           </label>
 
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <input
+              type="checkbox"
+              checked={settings.confirmOnComplete}
+              onChange={(e) => void updateSettings({ confirmOnComplete: e.target.checked })}
+            />
+            <span>Tamamlarken sor (“Bitti mi?” / “Gördün mü?”)</span>
+          </label>
+
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <input
+              type="checkbox"
+              checked={settings.notifyOnStart}
+              onChange={(e) => void updateSettings({ notifyOnStart: e.target.checked })}
+            />
+            <span>Başlama saatinde de bildir</span>
+          </label>
+
+          <label className="field" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <input
+              type="checkbox"
+              checked={settings.systemNotifications}
+              onChange={async (e) => {
+                const on = e.target.checked
+                if (on && 'Notification' in window) {
+                  const perm = await Notification.requestPermission()
+                  if (perm !== 'granted') {
+                    alert('Tarayıcı bildirim iznini vermedi. Uygulama içi bildirimler çalışmaya devam eder.')
+                    return
+                  }
+                }
+                void updateSettings({ systemNotifications: on })
+              }}
+            />
+            <span>Sistem bildirimleri (uygulama açıkken masaüstü/telefon bildirimi)</span>
+          </label>
+
           <div className="field">
             <span className="field-label">Veri</span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -428,12 +557,13 @@ export function SettingsModal({
 }
 
 export function TopBar({ onMenu }: { onMenu: () => void }) {
-  const { view, projects, tasks, setView } = useTodo()
+  const { view, projects, people, tasks, setView, setSearchOpen } = useTodo()
   const [calendarOpen, setCalendarOpen] = useState(false)
 
-  const project =
-    view.startsWith('project:')
-      ? projects.find((p) => p.id === view.slice(8))
+  const name = view.startsWith('project:')
+    ? projects.find((p) => p.id === view.slice(8))?.name
+    : view.startsWith('person:')
+      ? people.find((p) => p.id === view.slice(7))?.name
       : undefined
 
   const dayKey =
@@ -443,18 +573,7 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
         ? view.slice(4)
         : null
 
-  const title =
-    view === 'inbox'
-      ? 'Gelen Kutusu'
-      : view === 'today' || view.startsWith('day:')
-        ? getViewTitle(view)
-        : view === 'upcoming'
-          ? 'Yaklaşan'
-          : view === 'completed'
-            ? 'Tamamlanan'
-            : view.startsWith('tag:')
-              ? `#${view.slice(4)}`
-              : (project?.name ?? 'Görevler')
+  const title = getViewTitle(view, name)
 
   const dayTasks =
     dayKey != null
@@ -462,8 +581,17 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
       : null
   const openCount =
     dayTasks != null
-      ? dayTasks.filter((t) => !t.completed).length
+      ? dayTasks.filter((t) => !isDoneOn(t, contextDayFor(t, dayKey))).length
       : tasks.filter((t) => !t.completed).length
+
+  const subtitle =
+    view === 'agenda'
+      ? 'Saatlik, günlük, haftalık, aylık ve yıllık görünüm'
+      : view === 'stats'
+        ? 'Kim ne kadar iş yaptı'
+        : dayTasks != null
+          ? `${format(parseISO(`${dayKey}T12:00:00`), 'EEEE', { locale: tr })} · ${dayTasks.length} görev · ${openCount} açık`
+          : `${openCount} açık görev`
 
   const showCalendar = view === 'today' || view.startsWith('day:')
 
@@ -522,12 +650,19 @@ export function TopBar({ onMenu }: { onMenu: () => void }) {
               </button>
             </>
           )}
+          <div className="header-actions">
+            <button
+              className="icon-btn"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Ara"
+              title="Ara (Ctrl+K)"
+            >
+              <Search size={20} />
+            </button>
+            <NotificationBell />
+          </div>
         </div>
-        <p className="main-subtitle">
-          {dayTasks != null
-            ? `${dayTasks.length} görev · ${openCount} açık`
-            : `${openCount} açık görev`}
-        </p>
+        <p className="main-subtitle">{subtitle}</p>
       </header>
 
       <DayCalendar

@@ -11,9 +11,17 @@ import { QuickAdd, TaskBoard } from './components/TaskBoard'
 import { DetailPanel } from './components/DetailPanel'
 import { CommandPalette } from './components/CommandPalette'
 import { InstallBanner } from './components/InstallBanner'
+import { Agenda } from './components/Agenda'
+import { Analytics } from './components/Analytics'
+import {
+  CarryoverDialog,
+  CompleteDialog,
+  PeopleModal,
+  Toasts,
+} from './components/Dialogs'
 
 function AppInner() {
-  const { ready, selectedTaskId } = useTodo()
+  const { ready, selectedTaskId, view } = useTodo()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [projectOpen, setProjectOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -40,9 +48,17 @@ function AppInner() {
         />
         <main className="main">
           <TopBar onMenu={() => setSidebarOpen(true)} />
-          <div className="content">
-            <QuickAdd />
-            <TaskBoard />
+          <div className={`content ${view === 'agenda' ? 'wide' : ''}`}>
+            {view === 'agenda' ? (
+              <Agenda />
+            ) : view === 'stats' ? (
+              <Analytics />
+            ) : (
+              <>
+                <QuickAdd key={view} />
+                <TaskBoard />
+              </>
+            )}
           </div>
         </main>
         {selectedTaskId && <DetailPanel />}
@@ -51,6 +67,10 @@ function AppInner() {
       <CommandPalette />
       <ProjectModal open={projectOpen} onClose={() => setProjectOpen(false)} />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <PeopleModal />
+      <CarryoverDialog />
+      <CompleteDialog />
+      <Toasts />
       <InstallBanner />
     </>
   )

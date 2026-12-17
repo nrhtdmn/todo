@@ -38,10 +38,12 @@ export function useKeyboardShortcuts() {
         return
       }
 
-      if (e.key === '1') setView('inbox')
-      if (e.key === '2') setView('today')
+      if (e.key === '1') setView('today')
+      if (e.key === '2') setView('inbox')
       if (e.key === '3') setView('upcoming')
-      if (e.key === '4') setView('completed')
+      if (e.key === '4') setView('agenda')
+      if (e.key === '5') setView('stats')
+      if (e.key === '6') setView('completed')
     }
 
     window.addEventListener('keydown', onKey)

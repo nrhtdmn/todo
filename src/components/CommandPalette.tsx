@@ -9,7 +9,7 @@ export function CommandPalette() {
     setSearchOpen,
     tasks,
     projects,
-    setSelectedTaskId,
+    selectTask,
     setView,
   } = useTodo()
   const [query, setQuery] = useState('')
@@ -31,10 +31,10 @@ export function CommandPalette() {
   const openResult = (id: string) => {
     const task = tasks.find((t) => t.id === id)
     if (!task) return
-    if (task.projectId) setView(`project:${task.projectId}`)
-    else if (task.completed) setView('completed')
+    if (task.completed) setView('completed')
+    else if (task.projectId) setView(`project:${task.projectId}`)
     else setView('inbox')
-    setSelectedTaskId(id)
+    selectTask(id)
     setSearchOpen(false)
   }
 

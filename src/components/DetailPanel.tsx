@@ -1,28 +1,68 @@
-import { Check, Plus, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { Priority } from '../types'
+import {
+  AlertTriangle,
+  BellRing,
+  Check,
+  Info,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { format } from 'date-fns'
+import { tr } from 'date-fns/locale'
+import { useEffect, useMemo, useState } from 'react'
+import type { Priority, SpanMode } from '../types'
 import { PRIORITY_LABELS } from '../types'
 import { useTodo } from '../store/TodoContext'
-import { fromDateInputValue, getDuration, toDateInputValue } from '../utils/dates'
+import {
+  conflictsForTask,
+  dailyProgress,
+  formatDayTitle,
+  formatMinutes,
+  fromDateInputValue,
+  getDuration,
+  isDaily,
+  isDoneOn,
+  isOccurrenceLate,
+  isSubtaskDone,
+  keyToDate,
+  lastDayKey,
+  minToTime,
+  taskDayKeys,
+  timeRange,
+  timeToMin,
+  toDateInputValue,
+  todayKey,
+} from '../utils/dates'
+import { differenceInCalendarDays } from 'date-fns'
+import { normalizeTime } from '../utils/taskFactory'
+import { AssigneeSelect, Avatar, Segmented } from './common'
 
 export function DetailPanel() {
   const {
     tasks,
     projects,
+    people,
+    now,
     selectedTaskId,
+    selectedDayKey,
+    selectTask,
     setSelectedTaskId,
     updateTask,
     removeTask,
     addSubtask,
-    toggleSubtask,
+    updateSubtask,
     removeSubtask,
+    requestToggle,
+    requestSubtaskToggle,
+    personName,
   } = useTodo()
 
   const task = tasks.find((t) => t.id === selectedTaskId)
   const [tagInput, setTagInput] = useState('')
   const [subInput, setSubInput] = useState('')
   const [titleDraft, setTitleDraft] = useState('')
-  const [durationDraft, setDurationDraft] = useState('1')
+  const [startDraft, setStartDraft] = useState('')
+  const [endDraft, setEndDraft] = useState('')
 
   useEffect(() => {
     setTagInput('')
@@ -30,16 +70,30 @@ export function DetailPanel() {
     const current = tasks.find((t) => t.id === selectedTaskId)
     if (current) {
       setTitleDraft(current.title)
-      setDurationDraft(String(getDuration(current)))
+      setStartDraft(current.startTime ?? '')
+      setEndDraft(current.endTime ?? '')
     }
     // Only when switching the open task — not on every tasks update
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTaskId])
 
+  const conflicts = useMemo(
+    () => (task ? conflictsForTask(task, tasks) : []),
+    [task, tasks],
+  )
+
   if (!task) return null
 
+  const daily = isDaily(task)
+  const dayKey = daily ? selectedDayKey : null
+  const done = isDoneOn(task, dayKey)
+  const late = !done && isOccurrenceLate(task, dayKey ?? todayKey(), now) && !!task.dueDate
+  const assignee = people.find((p) => p.id === task.assigneeId)
+  const duration = getDuration(task)
+  const range = timeRange(task)
+
   const addTag = () => {
-    const tag = tagInput.trim().replace(/^#/, '').toLowerCase()
+    const tag = tagInput.trim().replace(/^#/, '').toLocaleLowerCase('tr')
     if (!tag || task.tags.includes(tag)) return
     void updateTask(task.id, { tags: [...task.tags, tag] })
     setTagInput('')
@@ -47,42 +101,45 @@ export function DetailPanel() {
 
   const commitTitle = () => {
     const next = titleDraft.trim() || task.title
-    if (next !== task.title) {
-      void updateTask(task.id, { title: next })
-      setTitleDraft(next)
-    } else if (!titleDraft.trim()) {
-      setTitleDraft(task.title)
-    }
+    if (next !== task.title) void updateTask(task.id, { title: next })
+    setTitleDraft(next)
   }
 
-  const commitDuration = () => {
-    const raw = durationDraft.trim()
-    if (raw === '') {
-      setDurationDraft('1')
-      if (getDuration(task) !== 1) void updateTask(task.id, { durationDays: 1 })
-      return
-    }
-    const n = Number(raw)
-    const days =
-      !Number.isFinite(n) || n < 1 ? 1 : Math.min(365, Math.floor(n))
-    setDurationDraft(String(days))
-    if (getDuration(task) !== days) {
-      void updateTask(task.id, { durationDays: days })
-    }
+  const commitTimes = (s = startDraft, e = endDraft) => {
+    const start = normalizeTime(s)
+    const end = normalizeTime(e)
+    if (start === task.startTime && end === task.endTime) return
+    const patch: Parameters<typeof updateTask>[1] = { startTime: start, endTime: end }
+    if ((start || end) && !task.dueDate) patch.dueDate = fromDateInputValue(todayKey())
+    void updateTask(task.id, patch)
+  }
+
+  const setQuickDuration = (minutes: number) => {
+    const base = normalizeTime(startDraft) ?? minToTime(Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15)
+    const end = minToTime(Math.min(timeToMin(base) + minutes, 23 * 60 + 59))
+    setStartDraft(base)
+    setEndDraft(end)
+    commitTimes(base, end)
+  }
+
+  const setEndDate = (value: string) => {
+    if (!value || !task.dueDate) return
+    const diff = differenceInCalendarDays(keyToDate(value), keyToDate(toDateInputValue(task.dueDate)))
+    void updateTask(task.id, { durationDays: Math.max(1, diff + 1) })
   }
 
   const saveAndClose = () => {
     commitTitle()
-    commitDuration()
+    commitTimes()
     setSelectedTaskId(null)
   }
+
+  const progress = daily ? dailyProgress(task) : null
 
   return (
     <aside className="detail-panel">
       <div className="detail-header">
-        <span className="field-label" style={{ padding: 0 }}>
-          Görev detayı
-        </span>
+        <span className="eyebrow">Görev detayı</span>
         <div style={{ display: 'flex', gap: 4 }}>
           <button
             className="icon-btn danger"
@@ -93,31 +150,229 @@ export function DetailPanel() {
           >
             <Trash2 size={18} />
           </button>
-          <button
-            className="icon-btn"
-            onClick={saveAndClose}
-            aria-label="Kapat"
-          >
+          <button className="icon-btn" onClick={saveAndClose} aria-label="Kapat">
             <X size={18} />
           </button>
         </div>
       </div>
 
       <div className="detail-body">
+        <textarea
+          id="task-title"
+          className="detail-title"
+          rows={2}
+          value={titleDraft}
+          onChange={(e) => setTitleDraft(e.target.value)}
+          onBlur={commitTitle}
+          placeholder="Görev başlığı…"
+          aria-label="Başlık"
+        />
+
+        {late && (
+          <div className="banner danger">
+            <BellRing size={18} />
+            <div style={{ flex: 1 }}>
+              <strong>Süre doldu.</strong>{' '}
+              {assignee
+                ? `${assignee.name} bu işi yaptı mı? Gördüysen onayla.`
+                : 'Bu işi bitirdin mi?'}
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className={`status-btn ${done ? 'done' : ''}`}
+          onClick={() => requestToggle(task.id, dayKey)}
+          disabled={daily && !dayKey}
+        >
+          <span className={`check ${done ? 'done' : ''}`}>
+            {done && <Check size={14} strokeWidth={3} />}
+          </span>
+          <span style={{ flex: 1, textAlign: 'left' }}>
+            {done
+              ? daily
+                ? `${formatDayTitle(dayKey!)} tamamlandı`
+                : 'Tamamlandı'
+              : daily
+                ? dayKey
+                  ? `${formatDayTitle(dayKey)} için tamamla`
+                  : 'Aşağıdan bir gün seç'
+                : assignee
+                  ? `${assignee.name} yaptı — gördüm, tamamla`
+                  : 'Bitti olarak işaretle'}
+          </span>
+          {done && <span className="status-undo">Geri al</span>}
+        </button>
+
         <div className="field">
-          <label className="field-label" htmlFor="task-title">
-            Başlık
+          <label className="field-label" htmlFor="assignee">
+            Kim yapacak
           </label>
-          <textarea
-            id="task-title"
-            className="detail-title"
-            rows={2}
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={commitTitle}
-            placeholder="Görev başlığı…"
-          />
+          <div className="assignee-row">
+            <Avatar person={assignee} size={30} />
+            <AssigneeSelect
+              id="assignee"
+              value={task.assigneeId}
+              onChange={(id) => void updateTask(task.id, { assigneeId: id })}
+            />
+          </div>
+          <span className="field-hint">Kimseyi seçmezsen işi sen yapıyorsun.</span>
         </div>
+
+        <div className="field-group">
+          <span className="field-label">Zaman</span>
+          <div className="field-grid">
+            <label className="field">
+              <span className="field-sub">Başlangıç günü</span>
+              <input
+                type="date"
+                value={toDateInputValue(task.dueDate)}
+                onChange={(e) =>
+                  void updateTask(task.id, { dueDate: fromDateInputValue(e.target.value) })
+                }
+              />
+            </label>
+            <label className="field">
+              <span className="field-sub">Bitiş günü</span>
+              <input
+                type="date"
+                disabled={!task.dueDate}
+                min={toDateInputValue(task.dueDate)}
+                value={task.dueDate ? lastDayKey(task)! : ''}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span className="field-sub">Başlangıç saati</span>
+              <input
+                type="time"
+                value={startDraft}
+                onChange={(e) => setStartDraft(e.target.value)}
+                onBlur={() => commitTimes()}
+              />
+            </label>
+            <label className="field">
+              <span className="field-sub">Bitiş saati</span>
+              <input
+                type="time"
+                value={endDraft}
+                onChange={(e) => setEndDraft(e.target.value)}
+                onBlur={() => commitTimes()}
+              />
+            </label>
+          </div>
+          <div className="quick-durations">
+            {[30, 60, 120, 180].map((m) => (
+              <button
+                key={m}
+                type="button"
+                className="pill"
+                onClick={() => setQuickDuration(m)}
+              >
+                {formatMinutes(m)}
+              </button>
+            ))}
+            {(task.startTime || task.endTime) && (
+              <button
+                type="button"
+                className="pill ghost"
+                onClick={() => {
+                  setStartDraft('')
+                  setEndDraft('')
+                  void updateTask(task.id, { startTime: null, endTime: null })
+                }}
+              >
+                Saati kaldır
+              </button>
+            )}
+          </div>
+          <span className="field-hint">
+            {task.dueDate ? `${duration} gün` : 'Tarih yok'}
+            {range ? ` · günde ${formatMinutes(range[1] - range[0])}` : ''}
+            {' · tüm alanlar isteğe bağlı'}
+          </span>
+        </div>
+
+        {duration > 1 && (
+          <div className="field">
+            <span className="field-label">{duration} günlük iş türü</span>
+            <Segmented<SpanMode>
+              value={task.spanMode}
+              onChange={(m) => {
+                void updateTask(task.id, { spanMode: m })
+                if (m === 'daily') selectTask(task.id, selectedDayKey)
+              }}
+              options={[
+                { value: 'single', label: 'Tek iş' },
+                { value: 'daily', label: 'Her gün ayrı' },
+              ]}
+            />
+            <span className="field-hint">
+              {task.spanMode === 'daily'
+                ? 'Her gün ayrı işaretlenir; bir günü bitirmek diğer günleri etkilemez.'
+                : 'Tek bir iş: erken bitirirsen kalan günlere gerek kalmaz.'}
+            </span>
+          </div>
+        )}
+
+        {daily && progress && (
+          <div className="field">
+            <span className="field-label">
+              Günler · {progress.done}/{progress.total}
+            </span>
+            <div className="day-grid">
+              {taskDayKeys(task).map((k) => {
+                const d = keyToDate(k)
+                const isDone = !!task.completedDays[k]
+                const isLate = !isDone && isOccurrenceLate(task, k, now)
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    className={[
+                      'day-cell',
+                      isDone ? 'done' : '',
+                      isLate ? 'late' : '',
+                      k === dayKey ? 'active' : '',
+                      k === todayKey() ? 'today' : '',
+                    ].join(' ')}
+                    onClick={() => selectTask(task.id, k)}
+                    title={format(d, 'd MMMM EEEE', { locale: tr })}
+                  >
+                    <span className="day-cell-dow">{format(d, 'EEEEEE', { locale: tr })}</span>
+                    <span className="day-cell-num">{format(d, 'd')}</span>
+                    {isDone && <Check size={10} strokeWidth={3} />}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {conflicts.length > 0 && (
+          <div className="field">
+            <span className="field-label">Aynı saatteki işler</span>
+            <ul className="conflict-list">
+              {conflicts.map((c) => (
+                <li key={c.other.id} className={c.sameOwner ? 'own' : 'other'}>
+                  {c.sameOwner ? <AlertTriangle size={14} /> : <Info size={14} />}
+                  <button type="button" onClick={() => selectTask(c.other.id, c.firstDay)}>
+                    <strong>{c.other.title}</strong>
+                    <span>
+                      {formatDayTitle(c.firstDay)}
+                      {c.days > 1 ? ` (+${c.days - 1} gün)` : ''} ·{' '}
+                      {c.other.startTime}
+                      {c.other.endTime ? `–${c.other.endTime}` : ''} ·{' '}
+                      {c.sameOwner ? 'çakışıyor' : `${personName(c.other.assigneeId)} yapıyor`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <span className="field-hint">Çakışmalar engellenmez, sadece bilgi verilir.</span>
+          </div>
+        )}
 
         <div className="field">
           <span className="field-label">Öncelik</span>
@@ -136,52 +391,6 @@ export function DetailPanel() {
           </div>
         </div>
 
-        <div className="field-row">
-          <div className="field">
-            <label className="field-label" htmlFor="due">
-              Başlangıç
-            </label>
-            <input
-              id="due"
-              type="date"
-              value={toDateInputValue(task.dueDate)}
-              onChange={(e) =>
-                void updateTask(task.id, {
-                  dueDate: fromDateInputValue(e.target.value),
-                })
-              }
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="duration">
-              Süre (gün)
-            </label>
-            <input
-              id="duration"
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="1"
-              value={durationDraft}
-              onChange={(e) => {
-                const raw = e.target.value.replace(/[^\d]/g, '')
-                setDurationDraft(raw)
-              }}
-              onBlur={commitDuration}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  commitDuration()
-                  ;(e.target as HTMLInputElement).blur()
-                }
-              }}
-            />
-            <span className="field-hint">
-              Silip yeni sayı yazabilirsin. Boş bırakılırsa 1 gün.
-            </span>
-          </div>
-        </div>
-
         <div className="field">
           <label className="field-label" htmlFor="project">
             Proje
@@ -191,9 +400,7 @@ export function DetailPanel() {
             className="field-control"
             value={task.projectId ?? ''}
             onChange={(e) =>
-              void updateTask(task.id, {
-                projectId: e.target.value || null,
-              })
+              void updateTask(task.id, { projectId: e.target.value || null })
             }
           >
             <option value="">Gelen Kutusu</option>
@@ -206,34 +413,49 @@ export function DetailPanel() {
         </div>
 
         <div className="field">
-          <span className="field-label">Alt görevler</span>
+          <span className="field-label">
+            Alt görevler{daily && dayKey ? ` · ${formatDayTitle(dayKey)}` : ''}
+          </span>
           <ul className="subtask-list">
-            {task.subtasks.map((s) => (
-              <li
-                key={s.id}
-                className={`subtask-item ${s.completed ? 'done' : ''}`}
-              >
-                <button
-                  className={`check ${s.completed ? 'done' : ''}`}
-                  onClick={() => void toggleSubtask(task.id, s.id)}
-                >
-                  {s.completed && <Check size={12} strokeWidth={3} />}
-                </button>
-                <span style={{ flex: 1 }}>{s.title}</span>
-                <button
-                  className="icon-btn"
-                  onClick={() => void removeSubtask(task.id, s.id)}
-                >
-                  <X size={14} />
-                </button>
-              </li>
-            ))}
+            {task.subtasks.map((s) => {
+              const sDone = isSubtaskDone(task, s.id, dayKey)
+              const sPerson = people.find((p) => p.id === (s.assigneeId ?? task.assigneeId))
+              return (
+                <li key={s.id} className={`subtask-item ${sDone ? 'done' : ''}`}>
+                  <button
+                    className={`check sm ${sDone ? 'done' : ''}`}
+                    onClick={() => requestSubtaskToggle(task.id, s.id, dayKey)}
+                    disabled={daily && !dayKey}
+                    aria-label={sDone ? 'Geri al' : 'Tamamla'}
+                  >
+                    {sDone && <Check size={12} strokeWidth={3} />}
+                  </button>
+                  <span className="subtask-title">{s.title}</span>
+                  {people.length > 0 && (
+                    <AssigneeSelect
+                      className="mini-select"
+                      value={s.assigneeId}
+                      inheritLabel={task.assigneeId ? `${personName(task.assigneeId)} (ana)` : 'Ben'}
+                      onChange={(id) => updateSubtask(task.id, s.id, { assigneeId: id })}
+                    />
+                  )}
+                  {people.length === 0 && sPerson && <Avatar person={sPerson} size={18} />}
+                  <button
+                    className="icon-btn sm"
+                    onClick={() => void removeSubtask(task.id, s.id)}
+                    aria-label="Alt görevi sil"
+                  >
+                    <X size={14} />
+                  </button>
+                </li>
+              )
+            })}
           </ul>
           <div className="subtask-add">
             <input
               type="text"
               value={subInput}
-              placeholder="Alt görev…"
+              placeholder="Alt görev ekle…"
               onChange={(e) => setSubInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
@@ -254,6 +476,7 @@ export function DetailPanel() {
                   setSubInput('')
                 }
               }}
+              aria-label="Alt görev ekle"
             >
               <Plus size={16} />
             </button>
@@ -282,9 +505,7 @@ export function DetailPanel() {
                   type="button"
                   aria-label={`${tag} kaldır`}
                   onClick={() =>
-                    void updateTask(task.id, {
-                      tags: task.tags.filter((t) => t !== tag),
-                    })
+                    void updateTask(task.id, { tags: task.tags.filter((t) => t !== tag) })
                   }
                 >
                   <X size={12} />
@@ -305,11 +526,18 @@ export function DetailPanel() {
                 }
               }}
             />
-            <button type="button" className="btn btn-ghost" onClick={addTag}>
+            <button type="button" className="btn btn-ghost" onClick={addTag} aria-label="Etiket ekle">
               <Plus size={16} />
             </button>
           </div>
         </div>
+
+        {task.completed && task.completedAt && (
+          <p className="field-hint">
+            {format(new Date(task.completedAt), 'd MMMM HH:mm', { locale: tr })} tarihinde{' '}
+            {personName(task.completedBy)} tamamladı.
+          </p>
+        )}
       </div>
 
       <div className="detail-footer">
