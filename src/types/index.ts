@@ -89,6 +89,22 @@ export interface RecurringRule {
   interval: number
 }
 
+/** Göreve eklenen fotoğraf/video. Dosya IndexedDB'de Blob olarak durur. */
+export interface Attachment {
+  id: string
+  taskId: string
+  kind: 'image' | 'video'
+  mime: string
+  name: string
+  size: number
+  /** task: göreve eklenen; completion: bitirirken eklenen kanıt */
+  stage: 'task' | 'completion'
+  /** Her gün ayrı işlerde hangi güne ait (yoksa null) */
+  dayKey: string | null
+  createdAt: string
+  blob: Blob
+}
+
 export type NotificationKind = 'due' | 'start' | 'carryover' | 'conflict'
 
 export interface AppNotification {

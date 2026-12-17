@@ -25,6 +25,7 @@ import {
   type Leftover,
 } from '../utils/dates'
 import { Avatar } from './common'
+import { MediaPicker } from './Media'
 
 /* ------------------------------------------------------------------ */
 /* Tamamlama onayı                                                     */
@@ -33,9 +34,13 @@ import { Avatar } from './common'
 export function CompleteDialog() {
   const { pendingComplete, tasks, people, confirmComplete, cancelComplete } = useTodo()
   const [alsoSubs, setAlsoSubs] = useState(true)
+  const [files, setFiles] = useState<File[]>([])
 
   useEffect(() => {
-    if (pendingComplete) setAlsoSubs(true)
+    if (pendingComplete) {
+      setAlsoSubs(true)
+      setFiles([])
+    }
   }, [pendingComplete])
 
   useEffect(() => {
@@ -101,11 +106,17 @@ export function CompleteDialog() {
             <span>Açık {openSubs} alt görevi de tamamla</span>
           </label>
         )}
+        <div className="confirm-media">
+          <span className="confirm-media-label">
+            {who ? 'Kanıt olarak fotoğraf/video ekle (isteğe bağlı)' : 'Bitmiş hâlinin fotoğrafı/videosu (isteğe bağlı)'}
+          </span>
+          <MediaPicker files={files} onChange={setFiles} />
+        </div>
         <div className="confirm-actions">
           <button className="btn btn-ghost" onClick={cancelComplete}>
             {who ? 'Henüz değil' : 'Hayır'}
           </button>
-          <button className="btn btn-primary" onClick={() => confirmComplete(alsoSubs)} autoFocus>
+          <button className="btn btn-primary" onClick={() => confirmComplete(alsoSubs, files)} autoFocus>
             {who ? 'Gördüm, tamamlandı' : 'Evet, bitti'}
           </button>
         </div>

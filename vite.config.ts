@@ -1,4 +1,4 @@
-﻿import react from '@vitejs/plugin-react'
+import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -12,10 +12,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Odak â€” GeliÅŸmiÅŸ To Do',
+        name: 'Odak — Gelişmiş To Do',
         short_name: 'Odak',
         description:
-          'Offline-first, proje ve etiket destekli geliÅŸmiÅŸ gÃ¶rev yÃ¶neticisi',
+          'Offline-first, proje ve etiket destekli gelişmiş görev yöneticisi',
         theme_color: '#0c0c14',
         background_color: '#0c0c14',
         display: 'standalone',

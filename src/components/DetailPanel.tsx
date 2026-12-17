@@ -36,6 +36,7 @@ import {
 import { differenceInCalendarDays } from 'date-fns'
 import { normalizeTime } from '../utils/taskFactory'
 import { AssigneeSelect, Avatar, Segmented } from './common'
+import { MediaSection } from './Media'
 
 export function DetailPanel() {
   const {
@@ -494,6 +495,26 @@ export function DetailPanel() {
             onChange={(e) => void updateTask(task.id, { notes: e.target.value })}
           />
         </div>
+
+        <MediaSection
+          taskId={task.id}
+          stage="task"
+          dayKey={null}
+          title="Fotoğraf & video"
+          hint="Göreve dair fotoğraf veya video ekle. Sürükleyip bırakabilirsin."
+        />
+
+        <MediaSection
+          taskId={task.id}
+          stage="completion"
+          dayKey={dayKey}
+          title={daily && dayKey ? `Bitiş kanıtı · ${formatDayTitle(dayKey)}` : 'Bitiş kanıtı'}
+          hint={
+            done
+              ? 'İş bittiğinde çekilen fotoğraf/videolar.'
+              : 'Bitirirken onay penceresinden de ekleyebilirsin.'
+          }
+        />
 
         <div className="field">
           <span className="field-label">Etiketler</span>

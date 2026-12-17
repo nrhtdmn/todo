@@ -1,5 +1,12 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { AppNotification, AppSettings, Person, Project, Task } from '../types'
+import type {
+  AppNotification,
+  AppSettings,
+  Attachment,
+  Person,
+  Project,
+  Task,
+} from '../types'
 import { DEFAULT_SETTINGS } from '../types'
 
 interface OdakDB extends DBSchema {
@@ -25,10 +32,15 @@ interface OdakDB extends DBSchema {
     key: string
     value: AppNotification
   }
+  attachments: {
+    key: string
+    value: Attachment
+    indexes: { 'by-task': string }
+  }
 }
 
 const DB_NAME = 'odak-todo'
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 let dbPromise: Promise<IDBPDatabase<OdakDB>> | null = null
 
@@ -50,6 +62,10 @@ function getDB() {
         if (oldVersion < 2) {
           db.createObjectStore('people', { keyPath: 'id' })
           db.createObjectStore('notifications', { keyPath: 'id' })
+        }
+        if (oldVersion < 3) {
+          const att = db.createObjectStore('attachments', { keyPath: 'id' })
+          att.createIndex('by-task', 'taskId')
         }
       },
     })
@@ -132,6 +148,24 @@ export async function saveNotifications(list: AppNotification[]): Promise<void> 
 export async function deleteNotifications(ids: string[]): Promise<void> {
   const db = await getDB()
   const tx = db.transaction('notifications', 'readwrite')
+  await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done])
+}
+
+export async function loadAttachments(): Promise<Attachment[]> {
+  const db = await getDB()
+  const all = await db.getAll('attachments')
+  return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
+export async function saveAttachments(list: Attachment[]): Promise<void> {
+  const db = await getDB()
+  const tx = db.transaction('attachments', 'readwrite')
+  await Promise.all([...list.map((a) => tx.store.put(a)), tx.done])
+}
+
+export async function deleteAttachments(ids: string[]): Promise<void> {
+  const db = await getDB()
+  const tx = db.transaction('attachments', 'readwrite')
   await Promise.all([...ids.map((id) => tx.store.delete(id)), tx.done])
 }
 

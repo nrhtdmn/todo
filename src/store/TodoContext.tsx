@@ -12,6 +12,7 @@ import { nanoid } from 'nanoid'
 import type {
   AppNotification,
   AppSettings,
+  Attachment,
   Person,
   Project,
   Task,
@@ -19,6 +20,7 @@ import type {
 } from '../types'
 import { DEFAULT_SETTINGS } from '../types'
 import * as db from '../db'
+import { fileToAttachment, isMediaFile, LARGE_VIDEO_BYTES } from '../utils/media'
 import {
   createPerson,
   createProject,
@@ -97,7 +99,15 @@ interface TodoContextValue {
   /** Tamamla/geri al. Tamamlarken ayara göre onay sorar. */
   requestToggle: (id: string, dayKey: string | null) => void
   requestSubtaskToggle: (taskId: string, subId: string, dayKey: string | null) => void
-  confirmComplete: (alsoSubtasks: boolean) => void
+  confirmComplete: (alsoSubtasks: boolean, files?: File[]) => void
+  attachments: Attachment[]
+  addAttachments: (
+    taskId: string,
+    files: File[],
+    stage: Attachment['stage'],
+    dayKey: string | null,
+  ) => Promise<void>
+  removeAttachment: (id: string) => Promise<void>
   cancelComplete: () => void
   removeTask: (id: string) => Promise<void>
   reorderTasks: (orderedIds: string[]) => Promise<void>
@@ -224,6 +234,7 @@ export function TodoProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [people, setPeople] = useState<Person[]>([])
   const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [attachments, setAttachments] = useState<Attachment[]>([])
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [view, setViewState] = useState<ViewId>('today')
   const [selectedTaskId, setSelectedTaskIdState] = useState<string | null>(null)
@@ -238,8 +249,9 @@ export function TodoProvider({ children }: { children: ReactNode }) {
   tasksRef.current = tasks
 
   useEffect(() => {
-    Promise.all([seedIfEmpty(), db.loadNotifications()]).then(
-      ([{ projects, tasks, people, settings }, notes]) => {
+    Promise.all([seedIfEmpty(), db.loadNotifications(), db.loadAttachments()]).then(
+      ([{ projects, tasks, people, settings }, notes, atts]) => {
+        setAttachments(atts)
         setProjects(projects)
         setTasks(tasks.map(normalizeTask))
         setPeople(people)
@@ -699,10 +711,11 @@ export function TodoProvider({ children }: { children: ReactNode }) {
   )
 
   const confirmComplete = useCallback(
-    (alsoSubtasks: boolean) => {
+    (alsoSubtasks: boolean, files: File[] = []) => {
       const p = pendingComplete
       if (!p) return
       setPendingComplete(null)
+      if (files.length) void addAttachmentsRef.current?.(p.taskId, files, 'completion', p.dayKey)
       if (p.subtaskId) {
         saveOne(p.taskId, (t) => applySubtaskDone(t, p.subtaskId!, p.dayKey, true))
       } else {
@@ -727,9 +740,60 @@ export function TodoProvider({ children }: { children: ReactNode }) {
 
   const cancelComplete = useCallback(() => setPendingComplete(null), [])
 
+  /* ---------------- Fotoğraf / video ---------------- */
+
+  const addAttachments = useCallback(
+    async (
+      taskId: string,
+      files: File[],
+      stage: Attachment['stage'],
+      dayKey: string | null,
+    ) => {
+      const media = files.filter(isMediaFile)
+      if (media.length < files.length) toast('Sadece fotoğraf ve video eklenebilir.', 'warn')
+      if (!media.length) return
+      if (media.some((f) => f.size > LARGE_VIDEO_BYTES)) {
+        toast('Büyük video: kaydetmek biraz sürebilir ve cihazda çok yer kaplar.', 'warn')
+      }
+      // Tarayıcının verileri kendiliğinden silmemesini iste
+      void navigator.storage?.persist?.()
+      try {
+        const list = await Promise.all(
+          media.map((f) => fileToAttachment(f, taskId, stage, dayKey)),
+        )
+        await db.saveAttachments(list)
+        setAttachments((prev) => [...prev, ...list])
+        const photos = list.filter((a) => a.kind === 'image').length
+        const videos = list.length - photos
+        toast(
+          [photos && `${photos} fotoğraf`, videos && `${videos} video`]
+            .filter(Boolean)
+            .join(', ') + ' eklendi.',
+          'success',
+        )
+      } catch {
+        toast('Dosya kaydedilemedi. Cihazda yer kalmamış olabilir.', 'warn')
+      }
+    },
+    [toast],
+  )
+
+  const addAttachmentsRef = useRef(addAttachments)
+  addAttachmentsRef.current = addAttachments
+
+  const removeAttachment = useCallback(async (id: string) => {
+    await db.deleteAttachments([id])
+    setAttachments((prev) => prev.filter((a) => a.id !== id))
+  }, [])
+
   const removeTask = useCallback(async (id: string) => {
     await db.deleteTask(id)
     setTasks((prev) => prev.filter((t) => t.id !== id))
+    setAttachments((prev) => {
+      const gone = prev.filter((a) => a.taskId === id).map((a) => a.id)
+      if (gone.length) void db.deleteAttachments(gone)
+      return gone.length ? prev.filter((a) => a.taskId !== id) : prev
+    })
     setSelectedTaskIdState((cur) => (cur === id ? null : cur))
   }, [])
 
@@ -905,15 +969,24 @@ export function TodoProvider({ children }: { children: ReactNode }) {
   const clearCompleted = useCallback(async () => {
     const completed = tasks.filter((t) => t.completed)
     await Promise.all(completed.map((t) => db.deleteTask(t.id)))
+    const ids = new Set(completed.map((t) => t.id))
+    const gone = attachments.filter((a) => ids.has(a.taskId))
+    if (gone.length) {
+      await db.deleteAttachments(gone.map((a) => a.id))
+      setAttachments((prev) => prev.filter((a) => !ids.has(a.taskId)))
+    }
     setTasks((prev) => prev.filter((t) => !t.completed))
     setSelectedTaskIdState((cur) =>
       cur && completed.some((t) => t.id === cur) ? null : cur,
     )
-  }, [tasks])
+  }, [tasks, attachments])
 
   const value: TodoContextValue = {
     ready,
     now,
+    attachments,
+    addAttachments,
+    removeAttachment,
     projects,
     tasks,
     people,

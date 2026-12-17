@@ -7,6 +7,7 @@ import {
   GripVertical,
   Hash,
   History,
+  Image as ImageIcon,
   Info,
   ListChecks,
   Repeat,
@@ -190,8 +191,9 @@ function TaskRow({
   viewDay: string | null
   flags?: RowFlags
 }) {
-  const { projects, people, selectedTaskId, selectTask, requestToggle, now } =
+  const { projects, people, selectedTaskId, selectTask, requestToggle, now, attachments } =
     useTodo()
+  const mediaCount = attachments.filter((a) => a.taskId === task.id).length
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: task.id })
 
@@ -309,6 +311,12 @@ function TaskRow({
             <span className="chip">
               <ListChecks size={11} />
               {subDone}/{task.subtasks.length}
+            </span>
+          )}
+          {mediaCount > 0 && (
+            <span className="chip" title="Fotoğraf / video">
+              <ImageIcon size={11} />
+              {mediaCount}
             </span>
           )}
         </div>
